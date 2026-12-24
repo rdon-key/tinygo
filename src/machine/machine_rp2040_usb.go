@@ -112,9 +112,8 @@ func handleUSBIRQ(intr interrupt.Interrupt) {
 		s2 := rp.USBCTRL_REGS.BUFF_STATUS.Get()
 		rp.USBCTRL_REGS.BUFF_STATUS.Set(s2)
 
-		if bootloaderPending && s2&rp.USBCTRL_REGS_BUFF_STATUS_EP0_IN != 0 {
-			cancelBootloader()
-			EnterBootloader()
+		if !busReset && bootloaderPending && bootloaderDelayFrames == 0 && s2&rp.USBCTRL_REGS_BUFF_STATUS_EP0_IN != 0 {
+			armBootloaderDelay()
 		}
 
 		// OUT (PC -> rp2040)
@@ -138,6 +137,12 @@ func handleUSBIRQ(intr interrupt.Interrupt) {
 
 	}
 
+	// Count down after the control transfer status stage has completed.
+	if status&rp.USBCTRL_REGS_INTS_DEV_SOF != 0 {
+		rp.USBCTRL_REGS.SOF_RD.Get() // Clear SOF interrupt.
+		bootloaderFrame()
+	}
+
 	// Bus is reset
 	if busReset {
 		rp.USBCTRL_REGS.SIE_STATUS.Set(rp.USBCTRL_REGS_SIE_STATUS_BUS_RESET)
@@ -150,6 +155,15 @@ func handleUSBIRQ(intr interrupt.Interrupt) {
 		rp.USBCTRL_REGS.ADDR_ENDP.Set(0)
 		initEndpoint(0, usb.ENDPOINT_TYPE_CONTROL)
 	}
+}
+
+func enableBootloaderFrameInterrupt() {
+	rp.USBCTRL_REGS.SOF_RD.Get()
+	rp.USBCTRL_REGS.INTE.SetBits(rp.USBCTRL_REGS_INTE_DEV_SOF)
+}
+
+func disableBootloaderFrameInterrupt() {
+	rp.USBCTRL_REGS.INTE.ClearBits(rp.USBCTRL_REGS_INTE_DEV_SOF)
 }
 
 func clearEP0InBufferStatus() {
