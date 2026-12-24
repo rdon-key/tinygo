@@ -13,6 +13,7 @@ const NumberOfUSBEndpoints = 8
 
 var (
 	bootloaderPending bool
+	bootloaderDelayFrames uint16
 
 	sendOnEP0DATADONE struct {
 		offset int
@@ -25,11 +26,32 @@ var (
 func scheduleBootloader() {
 	clearEP0InBufferStatus()
 	bootloaderPending = true
+	bootloaderDelayFrames = 0
 }
 
 //go:linkname cancelBootloader machine/usb/cdc.cancelBootloader
 func cancelBootloader() {
 	bootloaderPending = false
+	bootloaderDelayFrames = 0
+	disableBootloaderFrameInterrupt()
+}
+
+// armBootloaderDelay allows pending USB control requests to complete after
+// the 1200 baud status stage. The delay is counted in USB SOF frames.
+func armBootloaderDelay() {
+	bootloaderDelayFrames = 250
+	enableBootloaderFrameInterrupt()
+}
+
+func bootloaderFrame() {
+	if !bootloaderPending || bootloaderDelayFrames == 0 {
+		return
+	}
+	bootloaderDelayFrames--
+	if bootloaderDelayFrames == 0 {
+		cancelBootloader()
+		EnterBootloader()
+	}
 }
 
 func initEndpoint(ep, config uint32) {
